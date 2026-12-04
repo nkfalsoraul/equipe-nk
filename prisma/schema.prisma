@@ -1,0 +1,83 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id          String      @id @default(cuid())
+  name        String
+  email       String?     @unique
+  password    String?
+  avatarUrl   String?
+  cargo       String      @default("Member")
+  status      String      @default("ACTIVE")
+  accessCode  AccessCode?
+  jobMembers  JobMember[]
+  records     Record[]
+  createdAt   DateTime    @default(now())
+}
+
+model AccessCode {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  used      Boolean  @default(false)
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+}
+
+model Job {
+  id          String      @id @default(cuid())
+  name        String
+  description String?
+  icon        String?     @default("Briefcase")
+  members     JobMember[]
+  roles       Role[]
+  records     Record[]
+  createdAt   DateTime    @default(now())
+}
+
+model Role {
+  id          String      @id @default(cuid())
+  jobId       String
+  job         Job         @relation(fields: [jobId], references: [id])
+  name        String
+  description String?
+  orderIndex  Int         @default(0)
+  jobMembers  JobMember[]
+  records     Record[]
+}
+
+model JobMember {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  jobId     String
+  job       Job      @relation(fields: [jobId], references: [id])
+  roleId    String
+  role      Role     @relation(fields: [roleId], references: [id])
+
+  @@unique([userId, jobId, roleId])
+}
+
+model Record {
+  id        String   @id @default(cuid())
+  plate     String
+  location  String
+  date      String
+  status    String   @default("Pendente")
+  photoUrl  String?  // <--- Campo da foto aqui
+  
+  jobId     String
+  job       Job      @relation(fields: [jobId], references: [id])
+  roleId    String
+  role      Role     @relation(fields: [roleId], references: [id])
+  
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id])
+  createdAt DateTime @default(now())
+}
