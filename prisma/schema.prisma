@@ -18,6 +18,7 @@ model User {
   accessCode  AccessCode?
   jobMembers  JobMember[]
   records     Record[]
+  messages    Message[]   // <--- ADICIONE ESTA LINHA
   createdAt   DateTime    @default(now())
 }
 
@@ -70,13 +71,22 @@ model Record {
   location  String
   date      String
   status    String   @default("Pendente")
-  photoUrl  String?  // <--- Campo da foto aqui
+  photoUrl  String?
   
   jobId     String
   job       Job      @relation(fields: [jobId], references: [id])
   roleId    String
   role      Role     @relation(fields: [roleId], references: [id])
   
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id])
+  createdAt DateTime @default(now())
+}
+
+// --- NOVA TABELA DE MENSAGENS ---
+model Message {
+  id        String   @id @default(cuid())
+  content   String
   authorId  String
   author    User     @relation(fields: [authorId], references: [id])
   createdAt DateTime @default(now())
