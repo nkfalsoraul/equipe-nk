@@ -4,10 +4,10 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "npx prisma@7 generate && next build",
+    "build": "npx prisma7 generate && next build",
     "start": "next start",
     "lint": "eslint",
-    "postinstall": "npx prisma@7 generate"
+    "postinstall": "npx prisma7 generate"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
@@ -20,6 +20,7 @@
     "react-dom": "19.3.0"
   },
   "devDependencies": {
+    "@prisma/prisma7": "7.10.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "20",
     "@types/react": "19",
