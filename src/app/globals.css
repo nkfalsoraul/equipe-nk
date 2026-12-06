@@ -1,11 +1,6 @@
 @import "tailwindcss";
 
-/* Remove as cores padrão que estavam deixando a tela branca */
-body {
-  background-color: #000000;
-  color: #ffffff;
-}
-
+/* Suas animações personalizadas */
 @keyframes fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
