@@ -76,14 +76,11 @@ export default function App() {
         body: JSON.stringify({ code: code }),
       });
       const data = await response.json();
-      
       if (!response.ok) { alert(data.error || "Código inválido!"); return; }
-
       const userToSave = { ...data, role: data.role === 'Admin' ? 'manda-chuva' : data.role };
       localStorage.setItem("equipe_nk_user", JSON.stringify(userToSave));
-
       setUser(userToSave);
-      setCurrentRole(userToSave.role); 
+      setCurrentRole(userToSave.role);
       setIsLoggedIn(true);
     } catch (err) { alert("Erro ao conectar com o servidor."); }
   };
@@ -145,12 +142,12 @@ export default function App() {
   };
 
   const handleDeleteMember = async (id: string) => {
-    if (!confirm("Tem certeza que deseja EXCLUIR este membro? Ele perderá o acesso permanentemente.")) return;
+    if (!confirm("Tem certeza que deseja EXCLUIR este membro?")) return;
     try {
       const res = await fetch(`/api/admin/members/${id}`, { method: 'DELETE' });
       if (res.ok) {
         setMembers(prev => prev.filter(m => m.id !== id));
-        alert("Membro excluído com sucesso!");
+        alert("Membro excluído!");
       } else {
         alert("Erro ao excluir membro.");
       }
