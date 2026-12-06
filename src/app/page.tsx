@@ -23,16 +23,29 @@ export default function App() {
   const [date, setDate] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
 
+  // Função helper para garantir que o retorno é um array
+  const fetchSafe = async (url: string) => {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data) ? data : [];
+    } catch {
+      return [];
+    }
+  };
+
   useEffect(() => {
     if (!isLoggedIn) return;
+
     if (activeTab === "job" && (currentRole === "ligador" || currentRole === "manda-chuva")) {
-      fetch('/api/records').then(res => res.json()).then(data => setRecords(data));
+      fetchSafe('/api/records').then(data => setRecords(data));
     }
     if (activeTab === "chat") {
-      fetch('/api/messages').then(res => res.json()).then(data => setMessages(data));
+      fetchSafe('/api/messages').then(data => setMessages(data));
     }
     if (activeTab === "admin" && currentRole === "manda-chuva") {
-      fetch('/api/admin/members').then(res => res.json()).then(data => setMembers(data));
+      fetchSafe('/api/admin/members').then(data => setMembers(data));
     }
   }, [activeTab, currentRole, isLoggedIn]);
 
@@ -83,7 +96,7 @@ export default function App() {
       });
       if (res.ok) {
         const newMsg = await res.json();
-        setMessages([...messages, newMsg]);
+        setMessages(prev => [...prev, newMsg]);
         setChatMessage("");
       }
     } catch (err) { console.error(err); }
@@ -99,7 +112,7 @@ export default function App() {
       });
       if (res.ok) {
         const newMember = await res.json();
-        setMembers([...members, newMember]);
+        setMembers(prev => [...prev, newMember]);
         setInviteLink(`nk.app/convite/${newMember.accessCode.code}`);
         setNewMemberName("");
       }
