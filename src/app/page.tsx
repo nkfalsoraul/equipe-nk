@@ -23,7 +23,7 @@ export default function App() {
   const [date, setDate] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
 
-  // Função helper para garantir que o retorno é um array
+  // Função helper para garantir que o retorno é um array (evita erro de .map)
   const fetchSafe = async (url: string) => {
     try {
       const res = await fetch(url);
@@ -58,17 +58,19 @@ export default function App() {
         body: JSON.stringify({ code: code }),
       });
       const data = await response.json();
-      if (!response.ok) { alert(data.error || "Código inválido!"); return; }
-      setUser(data);
-      setCurrentRole(data.role === 'Admin' ? 'manda-chuva' : 'pescador');
-      setIsLoggedIn(true);
-    } catch (err) { alert("Erro ao conectar com o servidor."); }
-  };
+      
+      if (!response.ok) { 
+        alert(data.error || "Código inválido!"); 
+        return; 
+      }
 
-  const handleQuickAccess = () => {
-    setUser({ name: "Dev Teste", id: "dev-123" });
-    setCurrentRole("manda-chuva");
-    setIsLoggedIn(true);
+      setUser(data);
+      // FORÇA o cargo para Manda-Chuva independentemente do que vem do banco
+      setCurrentRole("manda-chuva"); 
+      setIsLoggedIn(true);
+    } catch (err) { 
+      alert("Erro ao conectar com o servidor."); 
+    }
   };
 
   const handleSaveRecord = async () => {
@@ -137,13 +139,10 @@ export default function App() {
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
               <label className="block text-gray-400 text-sm mb-2">Código de Acesso</label>
-              <input type="text" value={code} onChange={(e) => setCode(e.target.value)} className="w-full bg-black border border-gray-700 rounded-lg p-3 text-white outline-none focus:border-red-600 transition-colors" placeholder="Ex: ADMIN-1234" />
+              <input type="text" value={code} onChange={(e) => setCode(e.target.value)} className="w-full bg-black border border-gray-700 rounded-lg p-3 text-white outline-none focus:border-red-600 transition-colors" placeholder="Insira seu código" />
             </div>
             <button className="w-full bg-red-700 hover:bg-red-600 text-white font-bold py-3 rounded-lg transition-all transform hover:scale-105 active:scale-95">ENTRAR</button>
           </form>
-          <div className="mt-6 border-t border-gray-800 pt-4 text-center">
-            <button onClick={handleQuickAccess} className="text-xs text-gray-500 hover:text-red-500 transition-colors underline">⚡ Modo de Teste (Dev)</button>
-          </div>
         </div>
       </div>
     );
@@ -280,14 +279,14 @@ export default function App() {
                   <div className="space-y-4 animate-fade-in">
                     <div><label className="block text-sm font-semibold text-gray-400 mb-2">Nome do Membro</label><input type="text" value={newMemberName} onChange={(e) => setNewMemberName(e.target.value)} placeholder="Ex: Pedro Santos" className="w-full bg-[#121214] border border-[#333] rounded-xl p-4 text-white outline-none focus:border-red-600" /></div>
                     <div><label className="block text-sm font-semibold text-gray-400 mb-2">Cargo</label><select value={newMemberCargo} onChange={(e) => setNewMemberCargo(e.target.value)} className="w-full bg-[#121214] border border-[#333] rounded-xl p-4 text-white outline-none focus:border-red-600"><option value="pescador">Pescador</option><option value="ligador">Ligador</option><option value="manda-chuva">Manda-Chuva</option></select></div>
-                    <button onClick={handleCreateMember} className="w-full bg-red-700 text-white font-bold py-4 rounded-xl mt-2 hover:bg-red-600 transition-all transform hover:scale-105 active:scale-95">Gerar Link Único</button>
+                    <button onClick={handleCreateMember} className="w-full bg-red-700 text-white font-bold py-4 rounded-xl mt-2 hover:bg-red-600 transition-all transform hover:scale-105 active:scale-95">Gerar Código de Convite</button>
                     
                     {inviteLink && (
                       <div className="mt-6 p-4 bg-[#0d0d0f] border border-green-900/50 rounded-xl animate-fade-in">
-                        <p className="text-xs text-green-500 mb-2">Link gerado com sucesso! Envie para o membro:</p>
+                        <p className="text-xs text-green-500 mb-2">Código gerado com sucesso! Envie para o membro:</p>
                         <div className="flex items-center justify-between bg-black p-3 rounded-lg border border-[#333]">
-                          <span className="text-sm text-gray-300 font-mono">{inviteLink}</span>
-                          <button onClick={() => { navigator.clipboard.writeText(inviteLink); alert("Copiado!"); }} className="text-xs text-red-500 hover:text-red-400">Copiar</button>
+                          <span className="text-sm text-gray-300 font-mono">{inviteLink.split('/').pop()}</span>
+                          <button onClick={() => { navigator.clipboard.writeText(inviteLink.split('/').pop() || ""); alert("Copiado!"); }} className="text-xs text-red-500 hover:text-red-400">Copiar</button>
                         </div>
                       </div>
                     )}
