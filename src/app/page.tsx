@@ -1,19 +1,26 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Home, MessageSquare, Settings, LogOut, Clock, Image as ImageIcon, ChevronDown, Send, ChevronLeft, Trash2 } from "lucide-react";
+import { Home, MessageSquare, Settings, LogOut, Clock, Image as ImageIcon, ChevronDown, Send, ChevronLeft } from "lucide-react";
 
 export default function App() {
+  // =========================================================================
+  // LEITURA DO LOCALSTORAGE NA INICIALIZAÇÃO (EVITA O "FLASH" DA TELA DE LOGIN)
+  // =========================================================================
   const [user, setUser] = useState<any>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem("equipe_nk_user");
-      if (saved) { try { return JSON.parse(saved); } catch (e) { return null; } }
+      if (saved) {
+        try { return JSON.parse(saved); } catch (e) { return null; }
+      }
     }
     return null;
   });
 
   const [isLoggedIn, setIsLoggedIn] = useState(() => {
-    if (typeof window !== 'undefined') { return !!localStorage.getItem("equipe_nk_user"); }
+    if (typeof window !== 'undefined') {
+      return !!localStorage.getItem("equipe_nk_user");
+    }
     return false;
   });
 
@@ -21,12 +28,18 @@ export default function App() {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem("equipe_nk_user");
       if (saved) {
-        try { const parsed = JSON.parse(saved); return parsed.role === 'Admin' ? 'manda-chuva' : parsed.role; } catch (e) { return "manda-chuva"; }
+        try {
+          const parsed = JSON.parse(saved);
+          return parsed.role === 'Admin' ? 'manda-chuva' : parsed.role;
+        } catch (e) { return "manda-chuva"; }
       }
     }
     return "manda-chuva";
   });
 
+  // =========================================================================
+  // OUTROS ESTADOS
+  // =========================================================================
   const [code, setCode] = useState("");
   const [activeTab, setActiveTab] = useState("dashboard");
   const [showRoleMenu, setShowRoleMenu] = useState(false);
@@ -49,24 +62,35 @@ export default function App() {
       if (!res.ok) return [];
       const data = await res.json();
       return Array.isArray(data) ? data : [];
-    } catch { return []; }
+    } catch {
+      return [];
+    }
   };
 
+  // Busca de dados (chat com polling a cada 3s)
   useEffect(() => {
     if (!isLoggedIn) return;
+
     if (activeTab === "job" && (currentRole === "ligador" || currentRole === "manda-chuva")) {
       fetchSafe('/api/records').then(data => setRecords(data));
     }
+    
     if (activeTab === "chat") {
       fetchSafe('/api/messages').then(data => setMessages(data));
-      const interval = setInterval(() => { fetchSafe('/api/messages').then(data => setMessages(data)); }, 3000);
+      const interval = setInterval(() => {
+        fetchSafe('/api/messages').then(data => setMessages(data));
+      }, 3000);
       return () => clearInterval(interval);
     }
+
     if (activeTab === "admin" && currentRole === "manda-chuva") {
       fetchSafe('/api/admin/members').then(data => setMembers(data));
     }
   }, [activeTab, currentRole, isLoggedIn]);
 
+  // =========================================================================
+  // LOGIN E LOGOUT
+  // =========================================================================
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -76,13 +100,21 @@ export default function App() {
         body: JSON.stringify({ code: code }),
       });
       const data = await response.json();
-      if (!response.ok) { alert(data.error || "Código inválido!"); return; }
+      
+      if (!response.ok) { 
+        alert(data.error || "Código inválido!"); 
+        return; 
+      }
+
       const userToSave = { ...data, role: data.role === 'Admin' ? 'manda-chuva' : data.role };
       localStorage.setItem("equipe_nk_user", JSON.stringify(userToSave));
+
       setUser(userToSave);
-      setCurrentRole(userToSave.role);
+      setCurrentRole(userToSave.role); 
       setIsLoggedIn(true);
-    } catch (err) { alert("Erro ao conectar com o servidor."); }
+    } catch (err) { 
+      alert("Erro ao conectar com o servidor."); 
+    }
   };
 
   const handleLogout = () => {
@@ -93,6 +125,9 @@ export default function App() {
     setCurrentRole("manda-chuva");
   };
 
+  // =========================================================================
+  // AÇÕES DO SISTEMA
+  // =========================================================================
   const handleSaveRecord = async () => {
     if (!plate || !location || !date) { alert("Preencha todos os campos!"); return; }
     try {
@@ -141,19 +176,6 @@ export default function App() {
     } catch (err) { alert("Erro ao criar membro."); }
   };
 
-  const handleDeleteMember = async (id: string) => {
-    if (!confirm("Tem certeza que deseja EXCLUIR este membro?")) return;
-    try {
-      const res = await fetch(`/api/admin/members/${id}`, { method: 'DELETE' });
-      if (res.ok) {
-        setMembers(prev => prev.filter(m => m.id !== id));
-        alert("Membro excluído!");
-      } else {
-        alert("Erro ao excluir membro.");
-      }
-    } catch (err) { alert("Erro ao excluir membro."); }
-  };
-
   const getCurrentDate = () => {
     const days = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
     const months = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
@@ -161,6 +183,9 @@ export default function App() {
     return `${days[now.getDay()]}, ${now.getDate()} de ${months[now.getMonth()]}`;
   };
 
+  // =========================================================================
+  // RENDERIZAÇÃO
+  // =========================================================================
   if (!isLoggedIn) {
     return (
       <div className="min-h-screen bg-black flex items-center justify-center p-4">
@@ -186,11 +211,16 @@ export default function App() {
   return (
     <div className="min-h-screen bg-black flex justify-center text-white font-sans overflow-hidden">
       <div className="w-full max-w-md bg-[#050505] min-h-screen flex flex-col relative border-x border-[#222]">
+        
         <header className="flex justify-between items-center p-6 pb-2 relative z-20">
           <h1 className="text-xl font-extrabold tracking-tighter">EQUIPE <span className="text-red-600">NK.</span></h1>
+          
           {currentRole === 'manda-chuva' && (
             <div className="relative">
-              <button onClick={() => setShowRoleMenu(!showRoleMenu)} className="flex items-center gap-1 bg-[#121214] border border-[#333] rounded-full px-3 py-1.5 text-xs font-semibold text-[#c5a059] hover:border-red-600 cursor-pointer">
+              <button 
+                onClick={() => setShowRoleMenu(!showRoleMenu)} 
+                className="flex items-center gap-1 bg-[#121214] border border-[#333] rounded-full px-3 py-1.5 text-xs font-semibold text-[#c5a059] hover:border-red-600 cursor-pointer"
+              >
                 {roleNames[currentRole]} <ChevronDown size={14} />
               </button>
               {showRoleMenu && (
@@ -300,9 +330,6 @@ export default function App() {
                           <div className="w-10 h-10 bg-[#1a1a1a] rounded-full flex items-center justify-center font-bold text-[#c5a059]">{m.name[0]}</div>
                           <div><h4 className="text-sm font-bold text-white">{m.name}</h4><p className="text-xs text-gray-500">{m.cargo}</p></div>
                         </div>
-                        <button onClick={() => handleDeleteMember(m.id)} className="p-2 text-gray-500 hover:text-red-500 transition-colors">
-                          <Trash2 size={18} />
-                        </button>
                       </div>
                     ))}
                   </div>
