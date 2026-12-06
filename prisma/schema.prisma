@@ -8,18 +8,19 @@ datasource db {
 }
 
 model User {
-  id          String      @id @default(cuid())
-  name        String
-  email       String?     @unique
-  password    String?
-  avatarUrl   String?
-  cargo       String      @default("Member")
-  status      String      @default("ACTIVE")
-  accessCode  AccessCode?
-  jobMembers  JobMember[]
-  records     Record[]
-  messages    Message[]   // <--- ADICIONE ESTA LINHA
-  createdAt   DateTime    @default(now())
+  id           String      @id @default(cuid())
+  name         String
+  email        String?     @unique
+  password     String?
+  avatarUrl    String?
+  cargo        String      @default("Member")
+  status       String      @default("ACTIVE")
+  sessionToken String?     @unique
+  accessCode   AccessCode?
+  jobMembers   JobMember[]
+  records      Record[]
+  messages     Message[]
+  createdAt    DateTime    @default(now())
 }
 
 model AccessCode {
@@ -54,36 +55,35 @@ model Role {
 }
 
 model JobMember {
-  id        String   @id @default(cuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id])
-  jobId     String
-  job       Job      @relation(fields: [jobId], references: [id])
-  roleId    String
-  role      Role     @relation(fields: [roleId], references: [id])
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+  jobId  String
+  job    Job    @relation(fields: [jobId], references: [id])
+  roleId String
+  role   Role   @relation(fields: [roleId], references: [id])
 
   @@unique([userId, jobId, roleId])
 }
 
 model Record {
-  id        String   @id @default(cuid())
-  plate     String
-  location  String
-  date      String
-  status    String   @default("Pendente")
-  photoUrl  String?
-  
-  jobId     String
-  job       Job      @relation(fields: [jobId], references: [id])
-  roleId    String
-  role      Role     @relation(fields: [roleId], references: [id])
-  
+  id       String @id @default(cuid())
+  plate    String
+  location String
+  date     String
+  status   String @default("Pendente")
+  photoUrl String?
+
+  jobId String
+  job   Job    @relation(fields: [jobId], references: [id])
+  roleId String
+  role   Role   @relation(fields: [roleId], references: [id])
+
   authorId  String
   author    User     @relation(fields: [authorId], references: [id])
   createdAt DateTime @default(now())
 }
 
-// --- NOVA TABELA DE MENSAGENS ---
 model Message {
   id        String   @id @default(cuid())
   content   String

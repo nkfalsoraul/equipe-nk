@@ -1,45 +1,32 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Home, MessageSquare, Settings, LogOut, Clock, Image as ImageIcon, ChevronDown, Send, ChevronLeft } from "lucide-react";
 
-export default function App() {
-  // =========================================================================
-  // LEITURA DO LOCALSTORAGE NA INICIALIZAÇÃO (EVITA O "FLASH" DA TELA DE LOGIN)
-  // =========================================================================
-  const [user, setUser] = useState<any>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem("equipe_nk_user");
-      if (saved) {
-        try { return JSON.parse(saved); } catch (e) { return null; }
-      }
-    }
+const STORAGE_KEY = "equipe_nk_user";
+const CARGOS = ["pescador", "ligador", "manda-chuva"];
+
+function normalizeRole(role: string) {
+  return role === "Admin" ? "manda-chuva" : role;
+}
+
+function loadSession(): any {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed?.token ? parsed : null;
+  } catch {
     return null;
-  });
+  }
+}
 
-  const [isLoggedIn, setIsLoggedIn] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return !!localStorage.getItem("equipe_nk_user");
-    }
-    return false;
-  });
+export default function App() {
+  const [user, setUser] = useState<any>(() => loadSession());
+  const [isLoggedIn, setIsLoggedIn] = useState(() => !!loadSession());
+  const [currentRole, setCurrentRole] = useState(() => loadSession()?.role ?? "manda-chuva");
 
-  const [currentRole, setCurrentRole] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem("equipe_nk_user");
-      if (saved) {
-        try {
-          const parsed = JSON.parse(saved);
-          return parsed.role === 'Admin' ? 'manda-chuva' : parsed.role;
-        } catch (e) { return "manda-chuva"; }
-      }
-    }
-    return "manda-chuva";
-  });
-
-  // =========================================================================
-  // OUTROS ESTADOS
-  // =========================================================================
   const [code, setCode] = useState("");
   const [activeTab, setActiveTab] = useState("dashboard");
   const [showRoleMenu, setShowRoleMenu] = useState(false);
@@ -50,15 +37,48 @@ export default function App() {
   const [newMemberName, setNewMemberName] = useState("");
   const [newMemberCargo, setNewMemberCargo] = useState("pescador");
   const [inviteLink, setInviteLink] = useState("");
+  const [generatedCode, setGeneratedCode] = useState<{ name: string; code: string } | null>(null);
   const [records, setRecords] = useState<any[]>([]);
   const [plate, setPlate] = useState("");
   const [location, setLocation] = useState("");
   const [date, setDate] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
 
+  const kicked = useRef(false);
+
+  // =========================================================================
+  // LOGIN E LOGOUT
+  // =========================================================================
+  const handleLogout = () => {
+    localStorage.removeItem(STORAGE_KEY);
+    setIsLoggedIn(false);
+    setUser(null);
+    setCode("");
+    setCurrentRole("manda-chuva");
+    setActiveTab("dashboard");
+  };
+
+  const authFetch = async (url: string, options: RequestInit = {}) => {
+    const token = loadSession()?.token ?? "";
+    const res = await fetch(url, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...(options.headers || {}),
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    if (res.status === 401 && !kicked.current) {
+      kicked.current = true;
+      handleLogout();
+      alert("Sua sessão terminou ou o seu acesso foi cancelado.");
+    }
+    return res;
+  };
+
   const fetchSafe = async (url: string) => {
     try {
-      const res = await fetch(url);
+      const res = await authFetch(url);
       if (!res.ok) return [];
       const data = await res.json();
       return Array.isArray(data) ? data : [];
@@ -67,63 +87,76 @@ export default function App() {
     }
   };
 
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const response = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        alert(data.error || "Código inválido!");
+        return;
+      }
+
+      const userToSave = { ...data, role: normalizeRole(data.role) };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(userToSave));
+      kicked.current = false;
+
+      setUser(userToSave);
+      setCurrentRole(userToSave.role);
+      setIsLoggedIn(true);
+    } catch (err) {
+      alert("Erro ao conectar com o servidor.");
+    }
+  };
+
+  // Confere a sessão a cada 30s (pega suspensão e mudança de cargo)
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    const check = async () => {
+      try {
+        const res = await authFetch("/api/me");
+        if (!res.ok) return;
+        const me = await res.json();
+        const role = normalizeRole(me.role);
+        const saved = loadSession();
+        if (saved && saved.role !== role) {
+          const updated = { ...saved, role };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+          setUser(updated);
+          setCurrentRole(role);
+        }
+      } catch {}
+    };
+    check();
+    const interval = setInterval(check, 30000);
+    return () => clearInterval(interval);
+  }, [isLoggedIn]);
+
   // Busca de dados (chat com polling a cada 3s)
   useEffect(() => {
     if (!isLoggedIn) return;
 
     if (activeTab === "job" && (currentRole === "ligador" || currentRole === "manda-chuva")) {
-      fetchSafe('/api/records').then(data => setRecords(data));
+      fetchSafe("/api/records").then((data) => setRecords(data));
     }
-    
+
     if (activeTab === "chat") {
-      fetchSafe('/api/messages').then(data => setMessages(data));
+      fetchSafe("/api/messages").then((data) => setMessages(data));
       const interval = setInterval(() => {
-        fetchSafe('/api/messages').then(data => setMessages(data));
+        fetchSafe("/api/messages").then((data) => setMessages(data));
       }, 3000);
       return () => clearInterval(interval);
     }
 
     if (activeTab === "admin" && currentRole === "manda-chuva") {
-      fetchSafe('/api/admin/members').then(data => setMembers(data));
+      fetchSafe("/api/admin/members").then((data) => setMembers(data));
     }
   }, [activeTab, currentRole, isLoggedIn]);
-
-  // =========================================================================
-  // LOGIN E LOGOUT
-  // =========================================================================
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      const response = await fetch('/api/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: code }),
-      });
-      const data = await response.json();
-      
-      if (!response.ok) { 
-        alert(data.error || "Código inválido!"); 
-        return; 
-      }
-
-      const userToSave = { ...data, role: data.role === 'Admin' ? 'manda-chuva' : data.role };
-      localStorage.setItem("equipe_nk_user", JSON.stringify(userToSave));
-
-      setUser(userToSave);
-      setCurrentRole(userToSave.role); 
-      setIsLoggedIn(true);
-    } catch (err) { 
-      alert("Erro ao conectar com o servidor."); 
-    }
-  };
-
-  const handleLogout = () => {
-    localStorage.removeItem("equipe_nk_user");
-    setIsLoggedIn(false);
-    setUser(null);
-    setCode("");
-    setCurrentRole("manda-chuva");
-  };
 
   // =========================================================================
   // AÇÕES DO SISTEMA
@@ -131,12 +164,11 @@ export default function App() {
   const handleSaveRecord = async () => {
     if (!plate || !location || !date) { alert("Preencha todos os campos!"); return; }
     try {
-      const res = await fetch('/api/records', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const res = await authFetch("/api/records", {
+        method: "POST",
         body: JSON.stringify({ plate, location, date, authorId: user.id, photoUrl: photo }),
       });
-      if (!res.ok) { const err = await res.json(); alert(err.error || "Erro."); return; }
+      if (!res.ok) { const err = await res.json().catch(() => ({})); alert(err.error || "Erro."); return; }
       alert("Registro enviado!");
       setPlate(""); setLocation(""); setDate(""); setPhoto(null);
       setActiveTab("dashboard");
@@ -146,14 +178,13 @@ export default function App() {
   const handleSendMessage = async () => {
     if (!chatMessage.trim()) return;
     try {
-      const res = await fetch('/api/messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const res = await authFetch("/api/messages", {
+        method: "POST",
         body: JSON.stringify({ content: chatMessage, authorId: user.id }),
       });
       if (res.ok) {
         const newMsg = await res.json();
-        setMessages(prev => [...prev, newMsg]);
+        setMessages((prev) => [...prev, newMsg]);
         setChatMessage("");
       }
     } catch (err) { console.error(err); }
@@ -162,23 +193,73 @@ export default function App() {
   const handleCreateMember = async () => {
     if (!newMemberName) { alert("Nome é obrigatório"); return; }
     try {
-      const res = await fetch('/api/admin/members', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const res = await authFetch("/api/admin/members", {
+        method: "POST",
         body: JSON.stringify({ name: newMemberName, cargo: newMemberCargo }),
       });
       if (res.ok) {
         const newMember = await res.json();
-        setMembers(prev => [...prev, newMember]);
+        setMembers((prev) => [...prev, newMember]);
         setInviteLink(`nk.app/convite/${newMember.accessCode.code}`);
         setNewMemberName("");
+      } else {
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || "Erro ao criar membro.");
       }
     } catch (err) { alert("Erro ao criar membro."); }
   };
 
+  // ---- Gerenciar membros ----
+  const refreshMembers = async () => {
+    const data = await fetchSafe("/api/admin/members");
+    setMembers(data);
+  };
+
+  const memberAction = async (id: string, body: object) => {
+    try {
+      const res = await authFetch(`/api/admin/members/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { alert(data.error || "Erro."); return null; }
+      await refreshMembers();
+      return data;
+    } catch {
+      alert("Erro ao conectar com o servidor.");
+      return null;
+    }
+  };
+
+  const handleSuspend = (m: any) => {
+    if (confirm(`Suspender ${m.name}? Ele perde o acesso na hora.`)) memberAction(m.id, { action: "suspend" });
+  };
+
+  const handleReactivate = (m: any) => memberAction(m.id, { action: "reactivate" });
+
+  const handleSetCargo = (m: any, cargo: string) => memberAction(m.id, { action: "setCargo", cargo });
+
+  const handleNewCode = async (m: any) => {
+    if (!confirm(`Gerar um novo código para ${m.name}? O código antigo deixa de funcionar.`)) return;
+    const data = await memberAction(m.id, { action: "newCode" });
+    if (data?.code) setGeneratedCode({ name: m.name, code: data.code });
+  };
+
+  const handleDeleteMember = async (m: any) => {
+    if (!confirm(`EXCLUIR ${m.name}? Isso apaga também as mensagens e os registros dele. Não dá para desfazer.`)) return;
+    try {
+      const res = await authFetch(`/api/admin/members/${m.id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { alert(data.error || "Erro ao excluir."); return; }
+      await refreshMembers();
+    } catch {
+      alert("Erro ao conectar com o servidor.");
+    }
+  };
+
   const getCurrentDate = () => {
-    const days = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
-    const months = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+    const days = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+    const months = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
     const now = new Date();
     return `${days[now.getDay()]}, ${now.getDate()} de ${months[now.getMonth()]}`;
   };
@@ -206,26 +287,26 @@ export default function App() {
     );
   }
 
-  const roleNames: Record<string, string> = { 'manda-chuva': 'Manda-Chuva', 'ligador': 'Ligador', 'pescador': 'Pescador' };
+  const roleNames: Record<string, string> = { "manda-chuva": "Manda-Chuva", ligador: "Ligador", pescador: "Pescador" };
 
   return (
     <div className="min-h-screen bg-black flex justify-center text-white font-sans overflow-hidden">
       <div className="w-full max-w-md bg-[#050505] min-h-screen flex flex-col relative border-x border-[#222]">
-        
+
         <header className="flex justify-between items-center p-6 pb-2 relative z-20">
           <h1 className="text-xl font-extrabold tracking-tighter">EQUIPE <span className="text-red-600">NK.</span></h1>
-          
-          {currentRole === 'manda-chuva' && (
+
+          {currentRole === "manda-chuva" && (
             <div className="relative">
-              <button 
-                onClick={() => setShowRoleMenu(!showRoleMenu)} 
+              <button
+                onClick={() => setShowRoleMenu(!showRoleMenu)}
                 className="flex items-center gap-1 bg-[#121214] border border-[#333] rounded-full px-3 py-1.5 text-xs font-semibold text-[#c5a059] hover:border-red-600 cursor-pointer"
               >
                 {roleNames[currentRole]} <ChevronDown size={14} />
               </button>
               {showRoleMenu && (
                 <div className="absolute right-0 top-full mt-2 bg-[#1a1a1a] border border-[#333] rounded-xl p-1 w-32 z-50 shadow-xl animate-fade-in">
-                  {['manda-chuva', 'ligador', 'pescador'].map((r) => (
+                  {["manda-chuva", "ligador", "pescador"].map((r) => (
                     <div key={r} onClick={() => { setCurrentRole(r); setShowRoleMenu(false); }} className="px-3 py-2 text-sm rounded-lg hover:bg-red-700 hover:text-white cursor-pointer transition-colors capitalize">{roleNames[r]}</div>
                   ))}
                 </div>
@@ -240,17 +321,17 @@ export default function App() {
               <div className="space-y-6">
                 <div className="bg-gradient-to-br from-red-900/20 to-transparent border border-red-900/30 rounded-2xl p-6 relative overflow-hidden">
                   <span className="absolute -right-4 -bottom-6 text-8xl font-black text-white/5 pointer-events-none select-none tracking-tighter">NK</span>
-                  <h1 className="text-2xl font-extrabold mb-1">Olá, {user?.name?.split(' ')[0] || 'Membro'}.</h1>
+                  <h1 className="text-2xl font-extrabold mb-1">Olá, {user?.name?.split(" ")[0] || "Membro"}.</h1>
                   <p className="text-[#c5a059] text-sm font-medium mb-4">{roleNames[currentRole]}</p>
                   <div className="inline-flex items-center gap-2 bg-black/40 px-3 py-1.5 rounded-full text-xs text-gray-400">
                     <Clock size={14} /> {getCurrentDate()}
                   </div>
                 </div>
 
-                <h3 className="text-base font-bold flex items-center gap-2"><Settings size={18} className="text-gray-500"/> Status do Trabalho</h3>
+                <h3 className="text-base font-bold flex items-center gap-2"><Settings size={18} className="text-gray-500" /> Status do Trabalho</h3>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="bg-[#0d0d0f] border border-[#222] rounded-2xl p-5"><div className="text-3xl font-extrabold mb-1">{records.length}</div><div className="text-xs text-gray-500 font-medium">Total de Registros</div></div>
-                  <div className="bg-[#0d0d0f] border border-[#222] rounded-2xl p-5"><div className="text-3xl font-extrabold mb-1 text-green-500">{records.filter(r => r.status === 'Aprovado').length}</div><div className="text-xs text-gray-500 font-medium">Aprovados</div></div>
+                  <div className="bg-[#0d0d0f] border border-[#222] rounded-2xl p-5"><div className="text-3xl font-extrabold mb-1 text-green-500">{records.filter((r) => r.status === "Aprovado").length}</div><div className="text-xs text-gray-500 font-medium">Aprovados</div></div>
                 </div>
 
                 <div onClick={() => setActiveTab("job")} className="bg-[#0d0d0f] border border-[#333] rounded-2xl p-5 flex items-center gap-4 cursor-pointer hover:border-red-600 transition-all transform hover:scale-105 active:scale-95 group">
@@ -263,8 +344,8 @@ export default function App() {
             {activeTab === "job" && (
               <div className="space-y-4">
                 <button onClick={() => setActiveTab("dashboard")} className="flex items-center gap-1 text-red-500 text-sm font-semibold mb-6"><ChevronLeft size={20} /> Voltar</button>
-                
-                {currentRole === 'pescador' && (
+
+                {currentRole === "pescador" && (
                   <div className="space-y-4">
                     <h2 className="text-2xl font-extrabold mb-1">Novo Registro</h2>
                     <label className="border-2 border-dashed border-[#333] rounded-2xl p-8 flex flex-col items-center justify-center text-gray-500 cursor-pointer hover:border-[#c5a059] transition-colors mb-4 relative overflow-hidden">
@@ -278,7 +359,7 @@ export default function App() {
                   </div>
                 )}
 
-                {(currentRole === 'ligador' || currentRole === 'manda-chuva') && (
+                {(currentRole === "ligador" || currentRole === "manda-chuva") && (
                   <div className="space-y-4">
                     <h2 className="text-2xl font-extrabold mb-1">Registros</h2>
                     {records.length === 0 && <p className="text-gray-500 text-center">Nenhum registro.</p>}
@@ -300,14 +381,14 @@ export default function App() {
                 <div className="flex-1 overflow-y-auto space-y-4 mb-4">
                   <div className="text-center text-xs text-gray-600 mb-4">ÚLTIMAS 24 HORAS</div>
                   {messages.map((msg, i) => (
-                    <div key={i} className={`flex flex-col max-w-[85%] ${msg.author.id === user.id ? 'ml-auto items-end' : 'mr-auto items-start'}`}>
+                    <div key={i} className={`flex flex-col max-w-[85%] ${msg.author.id === user.id ? "ml-auto items-end" : "mr-auto items-start"}`}>
                       <span className="text-xs text-gray-500 mb-1">{msg.author.name}</span>
-                      <div className={`p-3 rounded-2xl text-sm ${msg.author.id === user.id ? 'bg-red-700 text-white rounded-tr-none' : 'bg-[#1e1e20] text-gray-200 rounded-tl-none'}`}>{msg.content}</div>
+                      <div className={`p-3 rounded-2xl text-sm ${msg.author.id === user.id ? "bg-red-700 text-white rounded-tr-none" : "bg-[#1e1e20] text-gray-200 rounded-tl-none"}`}>{msg.content}</div>
                     </div>
                   ))}
                 </div>
                 <div className="flex gap-2 bg-[#050505] pt-4 border-t border-[#222]">
-                  <input type="text" value={chatMessage} onChange={(e) => setChatMessage(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()} placeholder="Escreva..." className="flex-1 bg-[#121214] border border-[#333] rounded-full p-4 text-white outline-none focus:border-red-600" />
+                  <input type="text" value={chatMessage} onChange={(e) => setChatMessage(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleSendMessage()} placeholder="Escreva..." className="flex-1 bg-[#121214] border border-[#333] rounded-full p-4 text-white outline-none focus:border-red-600" />
                   <button onClick={handleSendMessage} className="w-14 h-14 bg-red-600 rounded-full flex items-center justify-center hover:bg-red-500 transition-all transform hover:scale-110 active:scale-90"><Send size={20} /></button>
                 </div>
               </div>
@@ -317,36 +398,82 @@ export default function App() {
               <div>
                 <h2 className="text-2xl font-extrabold mb-6">Administração</h2>
                 <div className="flex gap-2 overflow-x-auto pb-4 mb-4">
-                  {['membros', 'convidar'].map(tab => (
-                    <button key={tab} onClick={() => setActiveAdminTab(tab)} className={`px-4 py-2 rounded-full text-sm whitespace-nowrap transition-colors ${activeAdminTab === tab ? 'bg-red-700 text-white font-semibold' : 'bg-[#121214] border border-[#333] text-gray-400'}`}>{tab === 'membros' ? 'Membros' : 'Convidar'}</button>
+                  {["membros", "convidar"].map((tab) => (
+                    <button key={tab} onClick={() => setActiveAdminTab(tab)} className={`px-4 py-2 rounded-full text-sm whitespace-nowrap transition-colors ${activeAdminTab === tab ? "bg-red-700 text-white font-semibold" : "bg-[#121214] border border-[#333] text-gray-400"}`}>{tab === "membros" ? "Membros" : "Convidar"}</button>
                   ))}
                 </div>
 
-                {activeAdminTab === 'membros' && (
+                {activeAdminTab === "membros" && (
                   <div className="space-y-4 animate-fade-in">
-                    {members.map((m) => (
-                      <div key={m.id} className="flex items-center justify-between bg-[#0d0d0f] border border-[#222] p-4 rounded-xl">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 bg-[#1a1a1a] rounded-full flex items-center justify-center font-bold text-[#c5a059]">{m.name[0]}</div>
-                          <div><h4 className="text-sm font-bold text-white">{m.name}</h4><p className="text-xs text-gray-500">{m.cargo}</p></div>
+                    {generatedCode && (
+                      <div className="p-4 bg-[#0d0d0f] border border-green-900/50 rounded-xl">
+                        <p className="text-xs text-green-500 mb-2">Novo código de {generatedCode.name}. Envie para ele:</p>
+                        <div className="flex items-center justify-between bg-black p-3 rounded-lg border border-[#333]">
+                          <span className="text-sm text-gray-300 font-mono">{generatedCode.code}</span>
+                          <div className="flex gap-3">
+                            <button onClick={() => { navigator.clipboard.writeText(generatedCode.code); alert("Copiado!"); }} className="text-xs text-red-500 hover:text-red-400">Copiar</button>
+                            <button onClick={() => setGeneratedCode(null)} className="text-xs text-gray-500 hover:text-gray-300">Fechar</button>
+                          </div>
                         </div>
                       </div>
-                    ))}
+                    )}
+
+                    {members.map((m) => {
+                      const isSelf = m.id === user?.id;
+                      const suspended = m.status === "SUSPENDED";
+                      const cargoValue = normalizeRole(m.cargo);
+                      return (
+                        <div key={m.id} className={`bg-[#0d0d0f] border border-[#222] p-4 rounded-xl space-y-3 ${suspended ? "opacity-60" : ""}`}>
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 bg-[#1a1a1a] rounded-full flex items-center justify-center font-bold text-[#c5a059] shrink-0">{m.name[0]}</div>
+                            <div className="flex-1 min-w-0">
+                              <h4 className="text-sm font-bold text-white truncate">{m.name}{isSelf && " (você)"}</h4>
+                              <p className="text-xs text-gray-500">{cargoValue}</p>
+                            </div>
+                            {suspended && <span className="text-[10px] font-bold text-red-500 border border-red-900/50 bg-red-900/20 rounded-full px-2 py-1">SUSPENSO</span>}
+                          </div>
+
+                          <div className="flex flex-wrap gap-2">
+                            <select
+                              value={cargoValue}
+                              disabled={isSelf}
+                              onChange={(e) => handleSetCargo(m, e.target.value)}
+                              className="bg-[#121214] border border-[#333] rounded-lg px-2 py-1.5 text-xs text-white outline-none disabled:opacity-40"
+                            >
+                              {!CARGOS.includes(cargoValue) && <option value={cargoValue}>{cargoValue}</option>}
+                              {CARGOS.map((c) => <option key={c} value={c}>{roleNames[c]}</option>)}
+                            </select>
+
+                            <button onClick={() => handleNewCode(m)} className="bg-[#121214] border border-[#333] rounded-lg px-3 py-1.5 text-xs text-gray-300 hover:border-[#c5a059]">Novo código</button>
+
+                            {!isSelf && (suspended ? (
+                              <button onClick={() => handleReactivate(m)} className="bg-green-900/20 border border-green-900/50 rounded-lg px-3 py-1.5 text-xs text-green-500 hover:bg-green-800/30">Reativar</button>
+                            ) : (
+                              <button onClick={() => handleSuspend(m)} className="bg-yellow-900/20 border border-yellow-900/50 rounded-lg px-3 py-1.5 text-xs text-yellow-500 hover:bg-yellow-800/30">Suspender</button>
+                            ))}
+
+                            {!isSelf && (
+                              <button onClick={() => handleDeleteMember(m)} className="bg-red-900/20 border border-red-900/50 rounded-lg px-3 py-1.5 text-xs text-red-500 hover:bg-red-800/30">Excluir</button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
 
-                {activeAdminTab === 'convidar' && (
+                {activeAdminTab === "convidar" && (
                   <div className="space-y-4 animate-fade-in">
                     <div><label className="block text-sm font-semibold text-gray-400 mb-2">Nome do Membro</label><input type="text" value={newMemberName} onChange={(e) => setNewMemberName(e.target.value)} placeholder="Ex: Pedro Santos" className="w-full bg-[#121214] border border-[#333] rounded-xl p-4 text-white outline-none focus:border-red-600" /></div>
                     <div><label className="block text-sm font-semibold text-gray-400 mb-2">Cargo</label><select value={newMemberCargo} onChange={(e) => setNewMemberCargo(e.target.value)} className="w-full bg-[#121214] border border-[#333] rounded-xl p-4 text-white outline-none focus:border-red-600"><option value="pescador">Pescador</option><option value="ligador">Ligador</option><option value="manda-chuva">Manda-Chuva</option></select></div>
                     <button onClick={handleCreateMember} className="w-full bg-red-700 text-white font-bold py-4 rounded-xl mt-2 hover:bg-red-600 transition-all transform hover:scale-105 active:scale-95">Gerar Código de Convite</button>
-                    
+
                     {inviteLink && (
                       <div className="mt-6 p-4 bg-[#0d0d0f] border border-green-900/50 rounded-xl animate-fade-in">
                         <p className="text-xs text-green-500 mb-2">Código gerado com sucesso! Envie para o membro:</p>
                         <div className="flex items-center justify-between bg-black p-3 rounded-lg border border-[#333]">
-                          <span className="text-sm text-gray-300 font-mono">{inviteLink.split('/').pop()}</span>
-                          <button onClick={() => { navigator.clipboard.writeText(inviteLink.split('/').pop() || ""); alert("Copiado!"); }} className="text-xs text-red-500 hover:text-red-400">Copiar</button>
+                          <span className="text-sm text-gray-300 font-mono">{inviteLink.split("/").pop()}</span>
+                          <button onClick={() => { navigator.clipboard.writeText(inviteLink.split("/").pop() || ""); alert("Copiado!"); }} className="text-xs text-red-500 hover:text-red-400">Copiar</button>
                         </div>
                       </div>
                     )}
@@ -358,10 +485,10 @@ export default function App() {
         </main>
 
         <nav className="absolute bottom-0 w-full bg-[#0a0a0a] border-t border-[#222] flex justify-around items-center h-16 z-50 pb-safe">
-          <button onClick={() => setActiveTab("dashboard")} className={`flex flex-col items-center justify-center w-1/4 h-full gap-1 transition-colors ${activeTab === 'dashboard' || activeTab === 'job' ? 'text-red-500' : 'text-gray-500'}`}><Home size={22} /><span className="text-[10px] font-bold">Início</span></button>
-          <button onClick={() => setActiveTab("chat")} className={`flex flex-col items-center justify-center w-1/4 h-full gap-1 transition-colors ${activeTab === 'chat' ? 'text-red-500' : 'text-gray-500'}`}><MessageSquare size={22} /><span className="text-[10px] font-bold">Chat</span></button>
-          {currentRole === 'manda-chuva' && (
-            <button onClick={() => setActiveTab("admin")} className={`flex flex-col items-center justify-center w-1/4 h-full gap-1 transition-colors ${activeTab === 'admin' ? 'text-red-500' : 'text-gray-500'}`}><Settings size={22} /><span className="text-[10px] font-bold">Admin</span></button>
+          <button onClick={() => setActiveTab("dashboard")} className={`flex flex-col items-center justify-center w-1/4 h-full gap-1 transition-colors ${activeTab === "dashboard" || activeTab === "job" ? "text-red-500" : "text-gray-500"}`}><Home size={22} /><span className="text-[10px] font-bold">Início</span></button>
+          <button onClick={() => setActiveTab("chat")} className={`flex flex-col items-center justify-center w-1/4 h-full gap-1 transition-colors ${activeTab === "chat" ? "text-red-500" : "text-gray-500"}`}><MessageSquare size={22} /><span className="text-[10px] font-bold">Chat</span></button>
+          {currentRole === "manda-chuva" && (
+            <button onClick={() => setActiveTab("admin")} className={`flex flex-col items-center justify-center w-1/4 h-full gap-1 transition-colors ${activeTab === "admin" ? "text-red-500" : "text-gray-500"}`}><Settings size={22} /><span className="text-[10px] font-bold">Admin</span></button>
           )}
           <button onClick={handleLogout} className="flex flex-col items-center justify-center w-1/4 h-full gap-1 text-gray-500 hover:text-white transition-colors"><LogOut size={22} /><span className="text-[10px] font-bold">Sair</span></button>
         </nav>
