@@ -4,14 +4,14 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && next build",
+    "build": "npx prisma7 generate && next build",
     "start": "next start",
     "lint": "eslint",
-    "postinstall": "prisma generate"
+    "postinstall": "npx prisma7 generate"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
-    "@prisma/client": "^7.10.1",
+    "@prisma/client": "7.10.1",
     "@supabase/supabase-js": "^2.119.0",
     "lucide-react": "^1.85.0",
     "next": "16.4.6",
@@ -20,13 +20,14 @@
     "react-dom": "19.3.0"
   },
   "devDependencies": {
+    "@prisma/prisma7": "7.10.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "20",
     "@types/react": "19",
     "@types/react-dom": "19",
     "eslint": "9",
     "eslint-config-next": "16.4.6",
-    "prisma": "^7.10.1",
+    "prisma": "7.10.1",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",
     "typescript": "5"
