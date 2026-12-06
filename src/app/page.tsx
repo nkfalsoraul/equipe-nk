@@ -4,11 +4,44 @@ import { useState, useEffect } from "react";
 import { Home, MessageSquare, Settings, LogOut, Clock, Image as ImageIcon, ChevronDown, Send, ChevronLeft } from "lucide-react";
 
 export default function App() {
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  // =========================================================================
+  // LEITURA DO LOCALSTORAGE NA INICIALIZAÇÃO (EVITA O "FLASH" DA TELA DE LOGIN)
+  // =========================================================================
+  const [user, setUser] = useState<any>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem("equipe_nk_user");
+      if (saved) {
+        try { return JSON.parse(saved); } catch (e) { return null; }
+      }
+    }
+    return null;
+  });
+
+  const [isLoggedIn, setIsLoggedIn] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return !!localStorage.getItem("equipe_nk_user");
+    }
+    return false;
+  });
+
+  const [currentRole, setCurrentRole] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem("equipe_nk_user");
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          return parsed.role === 'Admin' ? 'manda-chuva' : parsed.role;
+        } catch (e) { return "manda-chuva"; }
+      }
+    }
+    return "manda-chuva";
+  });
+
+  // =========================================================================
+  // OUTROS ESTADOS
+  // =========================================================================
   const [code, setCode] = useState("");
-  const [user, setUser] = useState<any>(null);
   const [activeTab, setActiveTab] = useState("dashboard");
-  const [currentRole, setCurrentRole] = useState("manda-chuva");
   const [showRoleMenu, setShowRoleMenu] = useState(false);
   const [activeAdminTab, setActiveAdminTab] = useState("membros");
   const [messages, setMessages] = useState<any[]>([]);
@@ -23,7 +56,6 @@ export default function App() {
   const [date, setDate] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
 
-  // Função helper para garantir que o retorno é um array
   const fetchSafe = async (url: string) => {
     try {
       const res = await fetch(url);
@@ -35,7 +67,7 @@ export default function App() {
     }
   };
 
-  // Efeito para buscar dados iniciais e configurar o "tempo real" do chat
+  // Busca de dados (chat com polling a cada 3s)
   useEffect(() => {
     if (!isLoggedIn) return;
 
@@ -44,15 +76,11 @@ export default function App() {
     }
     
     if (activeTab === "chat") {
-      // Busca inicial
       fetchSafe('/api/messages').then(data => setMessages(data));
-      
-      // Configura o polling (atualiza a cada 3 segundos)
       const interval = setInterval(() => {
         fetchSafe('/api/messages').then(data => setMessages(data));
       }, 3000);
-
-      return () => clearInterval(interval); // Limpa o intervalo ao sair da aba
+      return () => clearInterval(interval);
     }
 
     if (activeTab === "admin" && currentRole === "manda-chuva") {
@@ -60,6 +88,9 @@ export default function App() {
     }
   }, [activeTab, currentRole, isLoggedIn]);
 
+  // =========================================================================
+  // LOGIN E LOGOUT
+  // =========================================================================
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -75,14 +106,28 @@ export default function App() {
         return; 
       }
 
-      setUser(data);
-      setCurrentRole(data.role === 'Admin' ? 'manda-chuva' : data.role); 
+      const userToSave = { ...data, role: data.role === 'Admin' ? 'manda-chuva' : data.role };
+      localStorage.setItem("equipe_nk_user", JSON.stringify(userToSave));
+
+      setUser(userToSave);
+      setCurrentRole(userToSave.role); 
       setIsLoggedIn(true);
     } catch (err) { 
       alert("Erro ao conectar com o servidor."); 
     }
   };
 
+  const handleLogout = () => {
+    localStorage.removeItem("equipe_nk_user");
+    setIsLoggedIn(false);
+    setUser(null);
+    setCode("");
+    setCurrentRole("manda-chuva");
+  };
+
+  // =========================================================================
+  // AÇÕES DO SISTEMA
+  // =========================================================================
   const handleSaveRecord = async () => {
     if (!plate || !location || !date) { alert("Preencha todos os campos!"); return; }
     try {
@@ -138,6 +183,9 @@ export default function App() {
     return `${days[now.getDay()]}, ${now.getDate()} de ${months[now.getMonth()]}`;
   };
 
+  // =========================================================================
+  // RENDERIZAÇÃO
+  // =========================================================================
   if (!isLoggedIn) {
     return (
       <div className="min-h-screen bg-black flex items-center justify-center p-4">
@@ -315,7 +363,7 @@ export default function App() {
           {currentRole === 'manda-chuva' && (
             <button onClick={() => setActiveTab("admin")} className={`flex flex-col items-center justify-center w-1/4 h-full gap-1 transition-colors ${activeTab === 'admin' ? 'text-red-500' : 'text-gray-500'}`}><Settings size={22} /><span className="text-[10px] font-bold">Admin</span></button>
           )}
-          <button onClick={() => setIsLoggedIn(false)} className="flex flex-col items-center justify-center w-1/4 h-full gap-1 text-gray-500 hover:text-white transition-colors"><LogOut size={22} /><span className="text-[10px] font-bold">Sair</span></button>
+          <button onClick={handleLogout} className="flex flex-col items-center justify-center w-1/4 h-full gap-1 text-gray-500 hover:text-white transition-colors"><LogOut size={22} /><span className="text-[10px] font-bold">Sair</span></button>
         </nav>
       </div>
     </div>
