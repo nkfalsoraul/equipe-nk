@@ -23,7 +23,7 @@ export default function App() {
   const [date, setDate] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
 
-  // Função helper para garantir que o retorno é um array (evita erro de .map)
+  // Função helper para garantir que o retorno é um array
   const fetchSafe = async (url: string) => {
     try {
       const res = await fetch(url);
@@ -35,15 +35,26 @@ export default function App() {
     }
   };
 
+  // Efeito para buscar dados iniciais e configurar o "tempo real" do chat
   useEffect(() => {
     if (!isLoggedIn) return;
 
     if (activeTab === "job" && (currentRole === "ligador" || currentRole === "manda-chuva")) {
       fetchSafe('/api/records').then(data => setRecords(data));
     }
+    
     if (activeTab === "chat") {
+      // Busca inicial
       fetchSafe('/api/messages').then(data => setMessages(data));
+      
+      // Configura o polling (atualiza a cada 3 segundos)
+      const interval = setInterval(() => {
+        fetchSafe('/api/messages').then(data => setMessages(data));
+      }, 3000);
+
+      return () => clearInterval(interval); // Limpa o intervalo ao sair da aba
     }
+
     if (activeTab === "admin" && currentRole === "manda-chuva") {
       fetchSafe('/api/admin/members').then(data => setMembers(data));
     }
@@ -65,7 +76,6 @@ export default function App() {
       }
 
       setUser(data);
-      // Usa o cargo real do banco de dados (Admin -> manda-chuva, outros -> o próprio cargo)
       setCurrentRole(data.role === 'Admin' ? 'manda-chuva' : data.role); 
       setIsLoggedIn(true);
     } catch (err) { 
@@ -157,7 +167,6 @@ export default function App() {
         <header className="flex justify-between items-center p-6 pb-2 relative z-20">
           <h1 className="text-xl font-extrabold tracking-tighter">EQUIPE <span className="text-red-600">NK.</span></h1>
           
-          {/* Seletor de Cargo - Só aparece para Manda-Chuva */}
           {currentRole === 'manda-chuva' && (
             <div className="relative">
               <button 
