@@ -65,8 +65,8 @@ export default function App() {
       }
 
       setUser(data);
-      // FORÇA o cargo para Manda-Chuva independentemente do que vem do banco
-      setCurrentRole("manda-chuva"); 
+      // Usa o cargo real do banco de dados (Admin -> manda-chuva, outros -> o próprio cargo)
+      setCurrentRole(data.role === 'Admin' ? 'manda-chuva' : data.role); 
       setIsLoggedIn(true);
     } catch (err) { 
       alert("Erro ao conectar com o servidor."); 
@@ -157,21 +157,24 @@ export default function App() {
         <header className="flex justify-between items-center p-6 pb-2 relative z-20">
           <h1 className="text-xl font-extrabold tracking-tighter">EQUIPE <span className="text-red-600">NK.</span></h1>
           
-          <div className="relative">
-            <button 
-              onClick={() => currentRole === 'manda-chuva' && setShowRoleMenu(!showRoleMenu)} 
-              className={`flex items-center gap-1 bg-[#121214] border border-[#333] rounded-full px-3 py-1.5 text-xs font-semibold text-[#c5a059] ${currentRole === 'manda-chuva' ? 'hover:border-red-600 cursor-pointer' : 'cursor-not-allowed opacity-50'}`}
-            >
-              {roleNames[currentRole]} {currentRole === 'manda-chuva' && <ChevronDown size={14} />}
-            </button>
-            {showRoleMenu && currentRole === 'manda-chuva' && (
-              <div className="absolute right-0 top-full mt-2 bg-[#1a1a1a] border border-[#333] rounded-xl p-1 w-32 z-50 shadow-xl animate-fade-in">
-                {['manda-chuva', 'ligador', 'pescador'].map((r) => (
-                  <div key={r} onClick={() => { setCurrentRole(r); setShowRoleMenu(false); }} className="px-3 py-2 text-sm rounded-lg hover:bg-red-700 hover:text-white cursor-pointer transition-colors capitalize">{roleNames[r]}</div>
-                ))}
-              </div>
-            )}
-          </div>
+          {/* Seletor de Cargo - Só aparece para Manda-Chuva */}
+          {currentRole === 'manda-chuva' && (
+            <div className="relative">
+              <button 
+                onClick={() => setShowRoleMenu(!showRoleMenu)} 
+                className="flex items-center gap-1 bg-[#121214] border border-[#333] rounded-full px-3 py-1.5 text-xs font-semibold text-[#c5a059] hover:border-red-600 cursor-pointer"
+              >
+                {roleNames[currentRole]} <ChevronDown size={14} />
+              </button>
+              {showRoleMenu && (
+                <div className="absolute right-0 top-full mt-2 bg-[#1a1a1a] border border-[#333] rounded-xl p-1 w-32 z-50 shadow-xl animate-fade-in">
+                  {['manda-chuva', 'ligador', 'pescador'].map((r) => (
+                    <div key={r} onClick={() => { setCurrentRole(r); setShowRoleMenu(false); }} className="px-3 py-2 text-sm rounded-lg hover:bg-red-700 hover:text-white cursor-pointer transition-colors capitalize">{roleNames[r]}</div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </header>
 
         <main className="flex-1 overflow-y-auto p-6 pb-24 relative">
