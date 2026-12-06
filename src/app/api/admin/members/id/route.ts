@@ -6,16 +6,20 @@ import 'dotenv/config';
 const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL! });
 const prisma = new PrismaClient({ adapter });
 
-export async function DELETE(request: Request, { params }: { params: { id: string } }) {
+// O Next.js 14 exige que o segundo parâmetro seja tipado como { params: { id: string } }
+export async function DELETE(
+  request: Request,
+  { params }: { params: { id: string } }
+) {
   try {
     const userId = params.id;
 
-    // 1. Deleta o código de acesso (se existir)
+    // 1. Deleta o código de acesso
     await prisma.accessCode.deleteMany({
       where: { userId: userId },
     });
 
-    // 2. Deleta as mensagens do usuário (para não dar erro de foreign key)
+    // 2. Deleta as mensagens do usuário
     await prisma.message.deleteMany({
       where: { authorId: userId },
     });
