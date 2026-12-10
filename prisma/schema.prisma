@@ -67,15 +67,20 @@ model JobMember {
 }
 
 model Record {
-  id       String @id @default(cuid())
-  plate    String
-  location String
-  date     String
-  status   String @default("Pendente")
-  photoUrl String?
+  id             String    @id @default(cuid())
+  plate          String
+  location       String
+  date           String
+  time           String?
+  specification  String?
+  status         String    @default("Pendente")
+  photoUrl       String?
+  adminComment   String?
+  adminCommentBy String?
+  adminCommentAt DateTime?
 
-  jobId String
-  job   Job    @relation(fields: [jobId], references: [id])
+  jobId  String
+  job    Job    @relation(fields: [jobId], references: [id])
   roleId String
   role   Role   @relation(fields: [roleId], references: [id])
 

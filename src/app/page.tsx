@@ -22,6 +22,20 @@ function loadSession(): any {
   }
 }
 
+function getNowTime() {
+  return new Date().toTimeString().slice(0, 5);
+}
+
+function formatDate(value: string) {
+  if (!value) return "";
+  const parts = value.split("-");
+  return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : value;
+}
+
+function formatDateTime(value: string) {
+  return new Date(value).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+}
+
 export default function App() {
   const [user, setUser] = useState<any>(() => loadSession());
   const [isLoggedIn, setIsLoggedIn] = useState(() => !!loadSession());
@@ -42,7 +56,11 @@ export default function App() {
   const [plate, setPlate] = useState("");
   const [location, setLocation] = useState("");
   const [date, setDate] = useState("");
+  const [time, setTime] = useState("");
+  const [specification, setSpecification] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [commentDraft, setCommentDraft] = useState("");
 
   const kicked = useRef(false);
 
@@ -137,13 +155,24 @@ export default function App() {
     return () => clearInterval(interval);
   }, [isLoggedIn]);
 
-  // Busca de dados (chat com polling a cada 3s)
+  // Preenche o horário com a hora atual ao abrir a tela de registro
+  useEffect(() => {
+    if (activeTab === "job") setTime((prev) => prev || getNowTime());
+  }, [activeTab]);
+
+  // Registros (atualiza a cada 10s para aparecerem os comentários novos)
+  useEffect(() => {
+    if (!isLoggedIn || activeTab !== "job") return;
+    if (currentRole !== "ligador" && currentRole !== "manda-chuva") return;
+    const load = () => fetchSafe("/api/records").then((data) => setRecords(data));
+    load();
+    const interval = setInterval(load, 10000);
+    return () => clearInterval(interval);
+  }, [activeTab, currentRole, isLoggedIn]);
+
+  // Chat (polling a cada 3s) e lista de membros
   useEffect(() => {
     if (!isLoggedIn) return;
-
-    if (activeTab === "job" && (currentRole === "ligador" || currentRole === "manda-chuva")) {
-      fetchSafe("/api/records").then((data) => setRecords(data));
-    }
 
     if (activeTab === "chat") {
       fetchSafe("/api/messages").then((data) => setMessages(data));
@@ -162,17 +191,52 @@ export default function App() {
   // AÇÕES DO SISTEMA
   // =========================================================================
   const handleSaveRecord = async () => {
-    if (!plate || !location || !date) { alert("Preencha todos os campos!"); return; }
+    if (!plate || !location || !date || !time || !specification.trim()) {
+      alert("Preencha todos os campos!");
+      return;
+    }
     try {
       const res = await authFetch("/api/records", {
         method: "POST",
-        body: JSON.stringify({ plate, location, date, authorId: user.id, photoUrl: photo }),
+        body: JSON.stringify({
+          plate,
+          location,
+          date,
+          time,
+          specification: specification.trim(),
+          photoUrl: photo,
+        }),
       });
       if (!res.ok) { const err = await res.json().catch(() => ({})); alert(err.error || "Erro."); return; }
       alert("Registro enviado!");
-      setPlate(""); setLocation(""); setDate(""); setPhoto(null);
+      setPlate(""); setLocation(""); setDate(""); setTime(""); setSpecification(""); setPhoto(null);
       setActiveTab("dashboard");
     } catch (err) { alert("Erro."); }
+  };
+
+  const startEditComment = (r: any) => {
+    setEditingCommentId(r.id);
+    setCommentDraft(r.adminComment || "");
+  };
+
+  const cancelEditComment = () => {
+    setEditingCommentId(null);
+    setCommentDraft("");
+  };
+
+  const saveComment = async (id: string, text: string) => {
+    try {
+      const res = await authFetch(`/api/records/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ comment: text }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { alert(data.error || "Erro ao salvar comentário."); return; }
+      setRecords((prev) => prev.map((r) => (r.id === id ? { ...r, ...data } : r)));
+      cancelEditComment();
+    } catch {
+      alert("Erro ao conectar com o servidor.");
+    }
   };
 
   const handleSendMessage = async () => {
@@ -180,7 +244,7 @@ export default function App() {
     try {
       const res = await authFetch("/api/messages", {
         method: "POST",
-        body: JSON.stringify({ content: chatMessage, authorId: user.id }),
+        body: JSON.stringify({ content: chatMessage }),
       });
       if (res.ok) {
         const newMsg = await res.json();
@@ -354,7 +418,14 @@ export default function App() {
                     </label>
                     <div><label className="block text-sm font-semibold text-gray-400 mb-1">Placa</label><input type="text" value={plate} onChange={(e) => setPlate(e.target.value)} className="w-full bg-[#121214] border border-[#333] rounded-xl p-4 text-white outline-none focus:border-red-600" /></div>
                     <div><label className="block text-sm font-semibold text-gray-400 mb-1">Local</label><input type="text" value={location} onChange={(e) => setLocation(e.target.value)} className="w-full bg-[#121214] border border-[#333] rounded-xl p-4 text-white outline-none focus:border-red-600" /></div>
-                    <div><label className="block text-sm font-semibold text-gray-400 mb-1">Data</label><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-full bg-[#121214] border border-[#333] rounded-xl p-4 text-white outline-none focus:border-red-600" /></div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div><label className="block text-sm font-semibold text-gray-400 mb-1">Data</label><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-full bg-[#121214] border border-[#333] rounded-xl p-4 text-white outline-none focus:border-red-600" /></div>
+                      <div><label className="block text-sm font-semibold text-gray-400 mb-1">Horário</label><input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="w-full bg-[#121214] border border-[#333] rounded-xl p-4 text-white outline-none focus:border-red-600" /></div>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-semibold text-gray-400 mb-1">Especificação</label>
+                      <textarea value={specification} onChange={(e) => setSpecification(e.target.value)} rows={3} maxLength={300} placeholder="Ex: entrando na rua, parado na sinaleira..." className="w-full bg-[#121214] border border-[#333] rounded-xl p-4 text-white outline-none focus:border-red-600 resize-none" />
+                    </div>
                     <button onClick={handleSaveRecord} className="w-full bg-red-700 text-white font-bold py-4 rounded-xl mt-4 hover:bg-red-600 transition-all transform hover:scale-105 active:scale-95">Enviar</button>
                   </div>
                 )}
@@ -365,10 +436,55 @@ export default function App() {
                     {records.length === 0 && <p className="text-gray-500 text-center">Nenhum registro.</p>}
                     {records.map((r) => (
                       <div key={r.id} className="bg-[#0d0d0f] border border-[#222] rounded-2xl p-5 mb-4 animate-fade-in">
-                        <div className="flex justify-between text-xs text-gray-500 mb-2 border-b border-[#222] pb-2"><span>Autor: {r.author.name}</span><span>{new Date(r.createdAt).toLocaleDateString()}</span></div>
+                        <div className="flex justify-between text-xs text-gray-500 mb-2 border-b border-[#222] pb-2">
+                          <span>Autor: {r.author.name}</span>
+                          <span>{formatDateTime(r.createdAt)}</span>
+                        </div>
                         {r.photoUrl ? <img src={r.photoUrl} alt="Placa" className="h-32 w-full object-cover rounded-lg mb-4" /> : <div className="h-32 bg-[#111] border border-[#333] rounded-lg flex items-center justify-center text-gray-600 text-xs mb-4">[Sem Foto]</div>}
                         <p className="text-sm text-gray-300 mb-1"><strong className="text-[#c5a059]">Placa:</strong> {r.plate}</p>
                         <p className="text-sm text-gray-300 mb-1"><strong className="text-[#c5a059]">Local:</strong> {r.location}</p>
+                        <p className="text-sm text-gray-300 mb-1"><strong className="text-[#c5a059]">Data e hora:</strong> {formatDate(r.date)}{r.time ? ` às ${r.time}` : ""}</p>
+                        {r.specification && (
+                          <p className="text-sm text-gray-300 mb-1"><strong className="text-[#c5a059]">Especificação:</strong> {r.specification}</p>
+                        )}
+
+                        {r.adminComment && editingCommentId !== r.id && (
+                          <div className="mt-3 bg-[#c5a059]/10 border border-[#c5a059]/40 rounded-xl p-3">
+                            <p className="text-[10px] font-bold text-[#c5a059] mb-1">📌 AVISO DA ADMINISTRAÇÃO</p>
+                            <p className="text-sm text-gray-200 whitespace-pre-wrap">{r.adminComment}</p>
+                            {r.adminCommentBy && (
+                              <p className="text-[10px] text-gray-500 mt-2">
+                                {r.adminCommentBy}{r.adminCommentAt ? ` · ${formatDateTime(r.adminCommentAt)}` : ""}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {currentRole === "manda-chuva" && (
+                          editingCommentId === r.id ? (
+                            <div className="mt-3 space-y-2">
+                              <textarea
+                                value={commentDraft}
+                                onChange={(e) => setCommentDraft(e.target.value)}
+                                rows={3}
+                                maxLength={500}
+                                placeholder="Escreva o aviso para este registro..."
+                                className="w-full bg-[#121214] border border-[#333] rounded-xl p-3 text-sm text-white outline-none focus:border-red-600 resize-none"
+                              />
+                              <div className="flex gap-2">
+                                <button onClick={() => saveComment(r.id, commentDraft)} className="bg-red-700 hover:bg-red-600 text-white text-xs font-bold px-4 py-2 rounded-lg">Salvar</button>
+                                {r.adminComment && (
+                                  <button onClick={() => saveComment(r.id, "")} className="bg-red-900/20 border border-red-900/50 text-red-500 text-xs px-4 py-2 rounded-lg">Remover</button>
+                                )}
+                                <button onClick={cancelEditComment} className="bg-[#121214] border border-[#333] text-gray-400 text-xs px-4 py-2 rounded-lg">Cancelar</button>
+                              </div>
+                            </div>
+                          ) : (
+                            <button onClick={() => startEditComment(r)} className="mt-3 text-xs text-[#c5a059] hover:text-white">
+                              {r.adminComment ? "Editar comentário" : "+ Comentar"}
+                            </button>
+                          )
+                        )}
                       </div>
                     ))}
                   </div>
