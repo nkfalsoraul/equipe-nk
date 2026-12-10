@@ -16,10 +16,18 @@ function loadSession(): any {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return parsed?.token ? parsed : null;
+    return parsed?.id ? parsed : null;
   } catch {
     return null;
   }
+}
+
+function saveSession(session: any) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(session)); } catch {}
+}
+
+function clearSession() {
+  try { localStorage.removeItem(STORAGE_KEY); } catch {}
 }
 
 function getNowTime() {
@@ -37,9 +45,12 @@ function formatDateTime(value: string) {
 }
 
 export default function App() {
-  const [user, setUser] = useState<any>(() => loadSession());
-  const [isLoggedIn, setIsLoggedIn] = useState(() => !!loadSession());
-  const [currentRole, setCurrentRole] = useState(() => loadSession()?.role ?? "manda-chuva");
+  const [booting, setBooting] = useState(true);
+  const [user, setUser] = useState<any>(null);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [currentRole, setCurrentRole] = useState("manda-chuva");
+  const [needsInstall, setNeedsInstall] = useState(false);
+  const [showLoginAnyway, setShowLoginAnyway] = useState(false);
 
   const [code, setCode] = useState("");
   const [activeTab, setActiveTab] = useState("dashboard");
@@ -65,10 +76,55 @@ export default function App() {
   const kicked = useRef(false);
 
   // =========================================================================
+  // INÍCIO: recupera a sessão (aparelho ou cookie) e detecta iPhone sem app instalado
+  // =========================================================================
+  useEffect(() => {
+    const standalone =
+      (navigator as any).standalone === true ||
+      window.matchMedia("(display-mode: standalone)").matches;
+    const ua = navigator.userAgent;
+    const isIOS =
+      /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    setNeedsInstall(isIOS && !standalone);
+
+    const local = loadSession();
+    if (local) {
+      setUser(local);
+      setCurrentRole(local.role ?? "manda-chuva");
+      setIsLoggedIn(true);
+      setBooting(false);
+    }
+
+    (async () => {
+      try {
+        const res = await fetch("/api/me", {
+          headers: local?.token ? { Authorization: `Bearer ${local.token}` } : {},
+        });
+        if (res.ok) {
+          const me = await res.json();
+          const session = { id: me.id, name: me.name, role: normalizeRole(me.role) };
+          saveSession(session);
+          setUser(session);
+          if (!local || local.role !== session.role) setCurrentRole(session.role);
+          setIsLoggedIn(true);
+        } else if (res.status === 401) {
+          clearSession();
+          setUser(null);
+          setIsLoggedIn(false);
+        }
+      } catch {
+        // sem internet: mantém o que já estava salvo
+      } finally {
+        setBooting(false);
+      }
+    })();
+  }, []);
+
+  // =========================================================================
   // LOGIN E LOGOUT
   // =========================================================================
   const handleLogout = () => {
-    localStorage.removeItem(STORAGE_KEY);
+    clearSession();
     setIsLoggedIn(false);
     setUser(null);
     setCode("");
@@ -77,13 +133,13 @@ export default function App() {
   };
 
   const authFetch = async (url: string, options: RequestInit = {}) => {
-    const token = loadSession()?.token ?? "";
+    const legacyToken = loadSession()?.token;
     const res = await fetch(url, {
       ...options,
       headers: {
         "Content-Type": "application/json",
         ...(options.headers || {}),
-        Authorization: `Bearer ${token}`,
+        ...(legacyToken ? { Authorization: `Bearer ${legacyToken}` } : {}),
       },
     });
     if (res.status === 401 && !kicked.current) {
@@ -120,16 +176,25 @@ export default function App() {
         return;
       }
 
-      const userToSave = { ...data, role: normalizeRole(data.role) };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(userToSave));
+      const session = { id: data.id, name: data.name, role: normalizeRole(data.role) };
+      saveSession(session);
       kicked.current = false;
 
-      setUser(userToSave);
-      setCurrentRole(userToSave.role);
+      setUser(session);
+      setCurrentRole(session.role);
       setIsLoggedIn(true);
+
+      try { navigator.storage?.persist?.(); } catch {}
     } catch (err) {
       alert("Erro ao conectar com o servidor.");
     }
+  };
+
+  const handleLogoutClick = async () => {
+    if (!confirm("Ao sair, você vai precisar de um novo código do administrador para entrar de novo. Sair mesmo?")) return;
+    kicked.current = true;
+    try { await authFetch("/api/logout", { method: "POST" }); } catch {}
+    handleLogout();
   };
 
   // Confere a sessão a cada 30s (pega suspensão e mudança de cargo)
@@ -144,13 +209,12 @@ export default function App() {
         const saved = loadSession();
         if (saved && saved.role !== role) {
           const updated = { ...saved, role };
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+          saveSession(updated);
           setUser(updated);
           setCurrentRole(role);
         }
       } catch {}
     };
-    check();
     const interval = setInterval(check, 30000);
     return () => clearInterval(interval);
   }, [isLoggedIn]);
@@ -331,21 +395,45 @@ export default function App() {
   // =========================================================================
   // RENDERIZAÇÃO
   // =========================================================================
+  if (booting) {
+    return <div className="h-dvh bg-black" />;
+  }
+
   if (!isLoggedIn) {
+    const blockForm = needsInstall && !showLoginAnyway;
     return (
-      <div className="min-h-screen bg-black flex items-center justify-center p-4">
+      <div className="min-h-dvh bg-black flex items-center justify-center p-4">
         <div className="w-full max-w-md bg-[#0d0d0f] border border-gray-800 rounded-xl p-8 shadow-2xl animate-fade-in">
           <div className="text-center mb-8">
             <h1 className="text-4xl font-serif text-white font-bold tracking-tighter">EQUIPE <span className="text-red-600">NK.</span></h1>
             <p className="text-gray-500 tracking-widest text-xs mt-2 uppercase">Acesso Restrito</p>
           </div>
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div>
-              <label className="block text-gray-400 text-sm mb-2">Código de Acesso</label>
-              <input type="text" value={code} onChange={(e) => setCode(e.target.value)} className="w-full bg-black border border-gray-700 rounded-lg p-3 text-white outline-none focus:border-red-600 transition-colors" placeholder="Insira seu código" />
+
+          {blockForm ? (
+            <div className="space-y-4">
+              <div className="bg-[#c5a059]/10 border border-[#c5a059]/40 rounded-xl p-4 text-sm text-gray-200 space-y-2">
+                <p className="font-bold text-[#c5a059]">Antes de entrar</p>
+                <p>Seu código só funciona <strong>uma vez</strong>. Instale o app primeiro:</p>
+                <ol className="list-decimal list-inside space-y-1 text-gray-300">
+                  <li>Toque em <strong>Compartilhar</strong> (quadrado com seta para cima).</li>
+                  <li>Role a lista e toque em <strong>Adicionar à Tela de Início</strong>.</li>
+                  <li>Deixe <strong>Abrir como App</strong> ligado e toque em <strong>Adicionar</strong>.</li>
+                  <li>Abra o app pela tela de início e digite o código lá.</li>
+                </ol>
+              </div>
+              <button onClick={() => setShowLoginAnyway(true)} className="w-full text-xs text-gray-500 hover:text-gray-300 underline">
+                Continuar sem instalar
+              </button>
             </div>
-            <button className="w-full bg-red-700 hover:bg-red-600 text-white font-bold py-3 rounded-lg transition-all transform hover:scale-105 active:scale-95">ENTRAR</button>
-          </form>
+          ) : (
+            <form onSubmit={handleLogin} className="space-y-4">
+              <div>
+                <label className="block text-gray-400 text-sm mb-2">Código de Acesso</label>
+                <input type="text" value={code} onChange={(e) => setCode(e.target.value)} className="w-full bg-black border border-gray-700 rounded-lg p-3 text-white outline-none focus:border-red-600 transition-colors" placeholder="Insira seu código" />
+              </div>
+              <button className="w-full bg-red-700 hover:bg-red-600 text-white font-bold py-3 rounded-lg transition-all transform hover:scale-105 active:scale-95">ENTRAR</button>
+            </form>
+          )}
         </div>
       </div>
     );
@@ -354,10 +442,13 @@ export default function App() {
   const roleNames: Record<string, string> = { "manda-chuva": "Manda-Chuva", ligador: "Ligador", pescador: "Pescador" };
 
   return (
-    <div className="min-h-screen bg-black flex justify-center text-white font-sans overflow-hidden">
-      <div className="w-full max-w-md bg-[#050505] min-h-screen flex flex-col relative border-x border-[#222]">
+    <div className="h-dvh bg-black flex justify-center text-white font-sans overflow-hidden">
+      <div className="w-full max-w-md bg-[#050505] h-dvh flex flex-col relative border-x border-[#222]">
 
-        <header className="flex justify-between items-center p-6 pb-2 relative z-20">
+        <header
+          className="flex justify-between items-center px-6 pb-2 relative z-20"
+          style={{ paddingTop: "calc(env(safe-area-inset-top) + 1.5rem)" }}
+        >
           <h1 className="text-xl font-extrabold tracking-tighter">EQUIPE <span className="text-red-600">NK.</span></h1>
 
           {currentRole === "manda-chuva" && (
@@ -379,7 +470,10 @@ export default function App() {
           )}
         </header>
 
-        <main className="flex-1 overflow-y-auto p-6 pb-24 relative">
+        <main
+          className="flex-1 overflow-y-auto px-6 pt-4 relative"
+          style={{ paddingBottom: "calc(6rem + env(safe-area-inset-bottom))" }}
+        >
           <div key={activeTab} className="animate-fade-in-up">
             {activeTab === "dashboard" && (
               <div className="space-y-6">
@@ -493,13 +587,13 @@ export default function App() {
             )}
 
             {activeTab === "chat" && (
-              <div className="flex flex-col h-[70vh]">
+              <div className="flex flex-col h-[70dvh]">
                 <div className="flex-1 overflow-y-auto space-y-4 mb-4">
                   <div className="text-center text-xs text-gray-600 mb-4">ÚLTIMAS 24 HORAS</div>
                   {messages.map((msg, i) => (
-                    <div key={i} className={`flex flex-col max-w-[85%] ${msg.author.id === user.id ? "ml-auto items-end" : "mr-auto items-start"}`}>
+                    <div key={i} className={`flex flex-col max-w-[85%] ${msg.author.id === user?.id ? "ml-auto items-end" : "mr-auto items-start"}`}>
                       <span className="text-xs text-gray-500 mb-1">{msg.author.name}</span>
-                      <div className={`p-3 rounded-2xl text-sm ${msg.author.id === user.id ? "bg-red-700 text-white rounded-tr-none" : "bg-[#1e1e20] text-gray-200 rounded-tl-none"}`}>{msg.content}</div>
+                      <div className={`p-3 rounded-2xl text-sm ${msg.author.id === user?.id ? "bg-red-700 text-white rounded-tr-none" : "bg-[#1e1e20] text-gray-200 rounded-tl-none"}`}>{msg.content}</div>
                     </div>
                   ))}
                 </div>
@@ -523,7 +617,7 @@ export default function App() {
                   <div className="space-y-4 animate-fade-in">
                     {generatedCode && (
                       <div className="p-4 bg-[#0d0d0f] border border-green-900/50 rounded-xl">
-                        <p className="text-xs text-green-500 mb-2">Novo código de {generatedCode.name}. Envie para ele:</p>
+                        <p className="text-xs text-green-500 mb-2">Novo código de {generatedCode.name}. Vale uma vez só:</p>
                         <div className="flex items-center justify-between bg-black p-3 rounded-lg border border-[#333]">
                           <span className="text-sm text-gray-300 font-mono">{generatedCode.code}</span>
                           <div className="flex gap-3">
@@ -586,7 +680,7 @@ export default function App() {
 
                     {inviteLink && (
                       <div className="mt-6 p-4 bg-[#0d0d0f] border border-green-900/50 rounded-xl animate-fade-in">
-                        <p className="text-xs text-green-500 mb-2">Código gerado com sucesso! Envie para o membro:</p>
+                        <p className="text-xs text-green-500 mb-2">Código gerado! Vale uma vez só. Envie para o membro:</p>
                         <div className="flex items-center justify-between bg-black p-3 rounded-lg border border-[#333]">
                           <span className="text-sm text-gray-300 font-mono">{inviteLink.split("/").pop()}</span>
                           <button onClick={() => { navigator.clipboard.writeText(inviteLink.split("/").pop() || ""); alert("Copiado!"); }} className="text-xs text-red-500 hover:text-red-400">Copiar</button>
@@ -600,13 +694,16 @@ export default function App() {
           </div>
         </main>
 
-        <nav className="absolute bottom-0 w-full bg-[#0a0a0a] border-t border-[#222] flex justify-around items-center h-16 z-50 pb-safe">
-          <button onClick={() => setActiveTab("dashboard")} className={`flex flex-col items-center justify-center w-1/4 h-full gap-1 transition-colors ${activeTab === "dashboard" || activeTab === "job" ? "text-red-500" : "text-gray-500"}`}><Home size={22} /><span className="text-[10px] font-bold">Início</span></button>
-          <button onClick={() => setActiveTab("chat")} className={`flex flex-col items-center justify-center w-1/4 h-full gap-1 transition-colors ${activeTab === "chat" ? "text-red-500" : "text-gray-500"}`}><MessageSquare size={22} /><span className="text-[10px] font-bold">Chat</span></button>
+        <nav
+          className="absolute bottom-0 w-full bg-[#0a0a0a] border-t border-[#222] flex justify-around items-start z-50"
+          style={{ height: "calc(4rem + env(safe-area-inset-bottom))", paddingBottom: "env(safe-area-inset-bottom)" }}
+        >
+          <button onClick={() => setActiveTab("dashboard")} className={`flex flex-col items-center justify-center w-1/4 h-16 gap-1 transition-colors ${activeTab === "dashboard" || activeTab === "job" ? "text-red-500" : "text-gray-500"}`}><Home size={22} /><span className="text-[10px] font-bold">Início</span></button>
+          <button onClick={() => setActiveTab("chat")} className={`flex flex-col items-center justify-center w-1/4 h-16 gap-1 transition-colors ${activeTab === "chat" ? "text-red-500" : "text-gray-500"}`}><MessageSquare size={22} /><span className="text-[10px] font-bold">Chat</span></button>
           {currentRole === "manda-chuva" && (
-            <button onClick={() => setActiveTab("admin")} className={`flex flex-col items-center justify-center w-1/4 h-full gap-1 transition-colors ${activeTab === "admin" ? "text-red-500" : "text-gray-500"}`}><Settings size={22} /><span className="text-[10px] font-bold">Admin</span></button>
+            <button onClick={() => setActiveTab("admin")} className={`flex flex-col items-center justify-center w-1/4 h-16 gap-1 transition-colors ${activeTab === "admin" ? "text-red-500" : "text-gray-500"}`}><Settings size={22} /><span className="text-[10px] font-bold">Admin</span></button>
           )}
-          <button onClick={handleLogout} className="flex flex-col items-center justify-center w-1/4 h-full gap-1 text-gray-500 hover:text-white transition-colors"><LogOut size={22} /><span className="text-[10px] font-bold">Sair</span></button>
+          <button onClick={handleLogoutClick} className="flex flex-col items-center justify-center w-1/4 h-16 gap-1 text-gray-500 hover:text-white transition-colors"><LogOut size={22} /><span className="text-[10px] font-bold">Sair</span></button>
         </nav>
       </div>
     </div>
